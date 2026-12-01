@@ -21,6 +21,8 @@
 
 #include "Handler.h"
 
+#include <cstring>
+#include <cwchar>
 #include <string>
 #include <iostream>
 #include <sstream>
@@ -300,18 +302,18 @@ Handler::setCrashReporter( const QString& crashReporter )
     }
 
 
-    // cache reporter path as char*
-    char* creporter;
-    creporter = new char[ crashReporterPath.size() + 1 ];
-    strcpy( creporter, crashReporterPath.toUtf8().constData() );
+    // cache reporter path as char*, UTF-8 encoded
+    const QByteArray utf8Reporter = crashReporterPath.toUtf8();
+    char* creporter = new char[ utf8Reporter.size() + 1 ];
+    std::memcpy( creporter, utf8Reporter.constData(), utf8Reporter.size() + 1 );
     m_crashReporterChar = creporter;
 
     qDebug() << "m_crashReporterChar: " << m_crashReporterChar;
 
-    // cache reporter path as wchart_t*
-    wchar_t* wreporter;
-    wreporter = new wchar_t[ crashReporterPath.size() + 1 ];
-    wcscpy( wreporter, reinterpret_cast<const wchar_t *>(crashReporterPath.utf16()) );
+    // cache reporter path as wchar_t* (UTF-16 on Windows, UTF-32 elsewhere)
+    const std::wstring wideReporter = crashReporterPath.toStdWString();
+    wchar_t* wreporter = new wchar_t[ wideReporter.size() + 1 ];
+    std::wmemcpy( wreporter, wideReporter.c_str(), wideReporter.size() + 1 );
     m_crashReporterWChar = wreporter;
     logWindows({L"m_crashReporterWChar: ",  m_crashReporterWChar});
 }
