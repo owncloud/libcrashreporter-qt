@@ -57,8 +57,9 @@ endif(ENABLE_CRASH_REPORTER)
 add_subdirectory(3rdparty)
 add_subdirectory(src)
 
-# BUILD_TESTING: the option KDECMakeSettings defines (ON by default).
-if(BUILD_TESTING)
+# BUILD_TESTING: the option KDECMakeSettings defines (ON by default). Only for this project's
+# own build, not for one that adds it with add_subdirectory() (PROJECT_IS_TOP_LEVEL needs 3.21).
+if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_subdirectory(test)
 endif()
 

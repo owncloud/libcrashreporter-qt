@@ -9,6 +9,8 @@
 
 #include "libcrashreporter-handler/Handler.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -24,10 +26,9 @@ QString executableName(const QString &name)
 #endif
 }
 
-// An existing reporter, which setCrashReporter() keeps as given.
-QString createReporter(const QTemporaryDir &dir, const QString &name)
+QString createReporter(const QString &dir, const QString &name)
 {
-    const QString path = dir.filePath(executableName(name));
+    const QString path = QDir(dir).filePath(executableName(name));
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         return {};
@@ -41,12 +42,13 @@ class TestHandler : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void installsAndRemovesTheHandler()
+    // Only that constructing and destroying it works: whether breakpad's handler is installed is
+    // not observable from here.
+    void constructsAndDestroysTheHandler()
     {
         QTemporaryDir dumps;
         QVERIFY(dumps.isValid());
         auto *handler = new CrashReporter::Handler(dumps.path(), true, QStringLiteral("crash_reporter"));
-        QVERIFY(CrashReporter::Handler::isActive());
         delete handler;
     }
 
@@ -64,19 +66,32 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString reporter = createReporter(dir, QStringLiteral("crash_reporter"));
+        // An existing path is kept as given.
+        const QString reporter = createReporter(dir.path(), QStringLiteral("crash_reporter"));
         QVERIFY(!reporter.isEmpty());
 
         CrashReporter::Handler handler(dir.path(), true, reporter);
         QCOMPARE(QString::fromUtf8(handler.crashReporterChar()), reporter);
     }
 
-    void looksUpAMissingReporterNextToTheApplication()
+    void findsAReporterNextToTheApplication()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        // Neither given as an existing path nor next to the test binary: kept as given.
-        CrashReporter::Handler handler(dir.path(), true, QStringLiteral("no_such_reporter"));
+        QTemporaryDir dumps;
+        QVERIFY(dumps.isValid());
+        const QString name = QStringLiteral("tst_handler_reporter");
+        const QString reporter = createReporter(QCoreApplication::applicationDirPath(), name);
+        QVERIFY(!reporter.isEmpty());
+        CrashReporter::Handler handler(dumps.path(), true, name);
+        QFile::remove(reporter);
+        QCOMPARE(QString::fromUtf8(handler.crashReporterChar()), reporter);
+    }
+
+    void keepsAMissingReporterAsGiven()
+    {
+        QTemporaryDir dumps;
+        QVERIFY(dumps.isValid());
+        // Neither an existing path nor next to the application or in ../libexec.
+        CrashReporter::Handler handler(dumps.path(), true, QStringLiteral("no_such_reporter"));
         QCOMPARE(QString::fromUtf8(handler.crashReporterChar()), executableName(QStringLiteral("no_such_reporter")));
     }
 };

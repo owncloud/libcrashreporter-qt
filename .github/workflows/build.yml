@@ -35,8 +35,8 @@ jobs:
         with:
           python-version: '3.12'
           update-environment: false
-      # Ubuntu has no breakpad package: built from ConanCenter's recipe, which also provides
-      # breakpad.pc and breakpad-client.pc.
+      # Ubuntu has no breakpad package: built from ConanCenter's recipe (revision pinned), which
+      # also provides breakpad.pc and breakpad-client.pc.
       - name: Build breakpad
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
@@ -45,7 +45,7 @@ jobs:
           "$RUNNER_TEMP/conan/bin/pip" install -q conan==2.34.0
           export PATH="$RUNNER_TEMP/conan/bin:$PATH"
           conan profile detect
-          conan install --requires=breakpad/cci.20210521 --build=missing \
+          conan install --requires=breakpad/cci.20210521#e8daa4e58272c8961863d728cfb54f8f --build=missing \
             -g PkgConfigDeps --output-folder="$RUNNER_TEMP/pkgconfig"
       - name: Configure
         run: |
