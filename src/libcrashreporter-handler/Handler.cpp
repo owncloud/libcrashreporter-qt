@@ -196,13 +196,13 @@ LaunchUploader( const char* dump_dir, const char* minidump_id, void* context, bo
 
 #ifdef ENABLE_GPL_CODE
     const char* applicationName = static_cast<Handler*>(context)->applicationName();
-    if ( strlen( applicationName ) == 0 )
+    if ( !applicationName || strlen( applicationName ) == 0 )
         return false;
     const char* executablePath = static_cast<Handler*>(context)->executablePath();
-    if ( strlen( executablePath ) == 0 )
+    if ( !executablePath || strlen( executablePath ) == 0 )
         return false;
     const char* applicationVersion = static_cast<Handler*>(context)->applicationVersion();
-    if ( strlen( applicationVersion ) == 0 )
+    if ( !applicationVersion || strlen( applicationVersion ) == 0 )
         return false;
 
     char procid[17];
@@ -260,8 +260,11 @@ Handler::Handler( const QString& dumpFolderPath, bool active, const QString& cra
 {
     s_active = active;
 
-    // Before the exception handler is installed: its callback reads the reporter path.
+    // Before the exception handler is installed: its callbacks read these.
     setCrashReporter( crashReporter );
+#ifdef ENABLE_GPL_CODE
+    setApplicationData( qApp );
+#endif
 
     #if defined Q_OS_LINUX
     m_crash_handler =  new google_breakpad::ExceptionHandler(
@@ -280,10 +283,6 @@ Handler::Handler( const QString& dumpFolderPath, bool active, const QString& cra
 //     m_crash_handler = new google_breakpad::ExceptionHandler( dumpFolderPath.toStdString(), 0, LaunchUploader, this, true, 0 );
     m_crash_handler = new google_breakpad::ExceptionHandler( dumpFolderPath.toStdWString(), 0, LaunchUploader, this, google_breakpad::ExceptionHandler::HANDLER_ALL );
     #endif
-
-#ifdef ENABLE_GPL_CODE
-    setApplicationData( qApp );
-#endif
 }
 
 
@@ -315,9 +314,9 @@ Handler::setCrashReporter( const QString& crashReporter )
     const QByteArray utf8Reporter = crashReporterPath.toUtf8();
     char* creporter = new char[ utf8Reporter.size() + 1 ];
     std::memcpy( creporter, utf8Reporter.constData(), utf8Reporter.size() + 1 );
-    const char* oldCReporter = m_crashReporterChar;
+    // A previous copy is not freed: the installed exception handler may be reading it
+    // in a crash on another thread. The destructor frees the last copies.
     m_crashReporterChar = creporter;
-    delete[] oldCReporter;
 
     qDebug() << "m_crashReporterChar: " << m_crashReporterChar;
 
@@ -325,9 +324,7 @@ Handler::setCrashReporter( const QString& crashReporter )
     const std::wstring wideReporter = crashReporterPath.toStdWString();
     wchar_t* wreporter = new wchar_t[ wideReporter.size() + 1 ];
     std::wmemcpy( wreporter, wideReporter.c_str(), wideReporter.size() + 1 );
-    const wchar_t* oldWReporter = m_crashReporterWChar;
     m_crashReporterWChar = wreporter;
-    delete[] oldWReporter;
     logWindows({L"m_crashReporterWChar: ",  m_crashReporterWChar});
 }
 

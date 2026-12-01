@@ -41,12 +41,12 @@ class Handler
     const char* m_crashReporterChar = nullptr; // yes! It MUST be const char[]
     const wchar_t* m_crashReporterWChar = nullptr;
 #ifdef ENABLE_GPL_CODE
-    int m_pid;
-    int m_signalNumber;
-    const char* m_applicationName;
-    const char* m_executablePath;
-    const char* m_applicationVersion;
-    int m_threadId;
+    int m_pid = -1;
+    int m_signalNumber = -1;
+    const char* m_applicationName = nullptr;
+    const char* m_executablePath = nullptr;
+    const char* m_applicationVersion = nullptr;
+    int m_threadId = -1;
 
     friend bool CrashReporter::GetCrashInfo( const void* crash_context, size_t crash_context_size, void* context );
 #endif
@@ -54,6 +54,10 @@ class Handler
 public:
     Handler(const QString& dumpFolderPath, bool active, const QString& crashReporter );
     virtual ~Handler();
+
+    // Owns the exception handler and the strings its callbacks read.
+    Handler(const Handler&) = delete;
+    Handler& operator=(const Handler&) = delete;
 
     static void setActive( bool enabled );
     static bool isActive();
@@ -73,7 +77,7 @@ public:
 #endif
 
 private:
-    google_breakpad::ExceptionHandler* m_crash_handler;
+    google_breakpad::ExceptionHandler* m_crash_handler = nullptr;
 };
 
 }
