@@ -57,4 +57,9 @@ endif(ENABLE_CRASH_REPORTER)
 add_subdirectory(3rdparty)
 add_subdirectory(src)
 
+# BUILD_TESTING: the option KDECMakeSettings defines (ON by default).
+if(BUILD_TESTING)
+    add_subdirectory(test)
+endif()
+
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
