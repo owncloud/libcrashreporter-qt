@@ -38,8 +38,8 @@ static bool GetCrashInfo( const void* crash_context, size_t crash_context_size, 
 
 class Handler
 {
-    const char* m_crashReporterChar; // yes! It MUST be const char[]
-    const wchar_t* m_crashReporterWChar;
+    const char* m_crashReporterChar = nullptr; // yes! It MUST be const char[]
+    const wchar_t* m_crashReporterWChar = nullptr;
 #ifdef ENABLE_GPL_CODE
     int m_pid;
     int m_signalNumber;
