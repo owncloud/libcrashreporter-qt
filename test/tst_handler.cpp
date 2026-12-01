@@ -56,6 +56,10 @@ private Q_SLOTS:
     {
         QTemporaryDir dumps;
         QVERIFY(dumps.isValid());
+        {
+            CrashReporter::Handler handler(dumps.path(), true, QStringLiteral("crash_reporter"));
+            QVERIFY(CrashReporter::Handler::isActive());
+        }
         CrashReporter::Handler handler(dumps.path(), false, QStringLiteral("crash_reporter"));
         QVERIFY(!CrashReporter::Handler::isActive());
         CrashReporter::Handler::setActive(true);
@@ -80,8 +84,15 @@ private Q_SLOTS:
         QVERIFY(dumps.isValid());
         const QString name = QStringLiteral("tst_handler_reporter");
         const QString reporter = createReporter(QCoreApplication::applicationDirPath(), name);
-        QVERIFY(!reporter.isEmpty());
+        if (reporter.isEmpty()) {
+            QSKIP("the application directory is not writable");
+        }
+        // The bare name is checked relative to the working directory first: not the
+        // application directory here, or the name would be kept as given.
+        const QString previousDir = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(dumps.path()));
         CrashReporter::Handler handler(dumps.path(), true, name);
+        QDir::setCurrent(previousDir);
         QFile::remove(reporter);
         QCOMPARE(QString::fromUtf8(handler.crashReporterChar()), reporter);
     }
