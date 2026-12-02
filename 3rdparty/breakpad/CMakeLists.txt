@@ -9,7 +9,8 @@ if(UNIX)
         list(APPEND breakpadSources
             google-breakpad/src/client/mac/crash_generation/crash_generation_client.cc
             google-breakpad/src/client/mac/crash_generation/crash_generation_server.cc
-            # instead of google-breakpad/src/client/mac/handler/breakpad_nlist_64.cc (APSL-2.0)
+            # instead of google-breakpad/src/client/mac/handler/breakpad_nlist_64.cc (APSL-2.0); the stub
+            # implements breakpad_nlist_64.h of the submodule (335e616): check it when bumping the submodule
             breakpad_nlist_stub.cc
             google-breakpad/src/client/mac/handler/dynamic_images.cc
             google-breakpad/src/client/mac/handler/exception_handler.cc
