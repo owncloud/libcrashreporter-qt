@@ -314,8 +314,10 @@ Handler::setCrashReporter( const QString& crashReporter )
     const QByteArray utf8Reporter = crashReporterPath.toUtf8();
     char* creporter = new char[ utf8Reporter.size() + 1 ];
     std::memcpy( creporter, utf8Reporter.constData(), utf8Reporter.size() + 1 );
-    // A previous copy is not freed: the installed exception handler may be reading it
-    // in a crash on another thread. The destructor frees the last copies.
+    // A previous copy is not freed here: the installed exception handler may be reading it in a
+    // crash on another thread. The destructor frees it.
+    if ( m_crashReporterChar )
+        m_replacedChar.push_back( m_crashReporterChar );
     m_crashReporterChar = creporter;
 
     qDebug() << "m_crashReporterChar: " << m_crashReporterChar;
@@ -324,6 +326,8 @@ Handler::setCrashReporter( const QString& crashReporter )
     const std::wstring wideReporter = crashReporterPath.toStdWString();
     wchar_t* wreporter = new wchar_t[ wideReporter.size() + 1 ];
     std::wmemcpy( wreporter, wideReporter.c_str(), wideReporter.size() + 1 );
+    if ( m_crashReporterWChar )
+        m_replacedWChar.push_back( m_crashReporterWChar );
     m_crashReporterWChar = wreporter;
     logWindows({L"m_crashReporterWChar: ",  m_crashReporterWChar});
 }
@@ -365,6 +369,15 @@ Handler::~Handler()
     delete m_crash_handler;
     delete[] m_crashReporterChar;
     delete[] m_crashReporterWChar;
+    for ( const char* replaced : m_replacedChar )
+        delete[] replaced;
+    for ( const wchar_t* replaced : m_replacedWChar )
+        delete[] replaced;
+#ifdef ENABLE_GPL_CODE
+    delete[] m_applicationName;
+    delete[] m_executablePath;
+    delete[] m_applicationVersion;
+#endif
 }
 
 } // end namespace

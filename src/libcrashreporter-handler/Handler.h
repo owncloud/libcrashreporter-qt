@@ -19,6 +19,7 @@
  * License along with this library; if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <vector>
 #include <QtGlobal>
 
 class QString;
@@ -40,6 +41,10 @@ class Handler
 {
     const char* m_crashReporterChar = nullptr; // yes! It MUST be const char[]
     const wchar_t* m_crashReporterWChar = nullptr;
+    // Replaced reporter paths: the installed exception handler may still be reading them, so they
+    // are freed with the handler.
+    std::vector<const char*> m_replacedChar;
+    std::vector<const wchar_t*> m_replacedWChar;
 #ifdef ENABLE_GPL_CODE
     int m_pid = -1;
     int m_signalNumber = -1;
