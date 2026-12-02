@@ -16,9 +16,20 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux
+    name: Linux${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: ''
+            cxxflags: ''
+          # AddressSanitizer on the library and the tests (breakpad is not instrumented). Linux
+          # only: on macOS, Breakpad's ExceptionHandler thread reads the handler after it is
+          # deleted, which ASan reports now and then.
+          - variant: ' (ASan)'
+            cxxflags: '-fsanitize=address -fno-omit-frame-pointer'
     steps:
       # No submodules: on Linux the build uses the breakpad package (pkg-config), as
       # CMakeLists.txt asks.
@@ -48,11 +59,18 @@ jobs:
           conan install --requires=breakpad/cci.20210521#e8daa4e58272c8961863d728cfb54f8f --build=missing \
             -g PkgConfigDeps --output-folder="$RUNNER_TEMP/pkgconfig"
       - name: Configure
+        env:
+          CXXFLAGS: ${{ matrix.cxxflags }}
+          LDFLAGS: ${{ matrix.cxxflags }}
         run: |
           PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build
         run: cmake --build build
       - name: Test
+        env:
+          # No leak checks: setCrashReporter() keeps a replaced reporter path on purpose (the
+          # installed handler may still read it).
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
         run: ctest --test-dir build --output-on-failure
 
   macos:
