@@ -13,7 +13,8 @@ if(UNIX)
             # implements breakpad_nlist_64.h of the submodule (335e616): check it when bumping the submodule
             breakpad_nlist_stub.cc
             google-breakpad/src/client/mac/handler/dynamic_images.cc
-            google-breakpad/src/client/mac/handler/exception_handler.cc
+            # patched, see below
+            ${CMAKE_CURRENT_BINARY_DIR}/exception_handler.cc
             google-breakpad/src/client/mac/handler/minidump_generator.cc
             google-breakpad/src/client/mac/handler/protected_memory_allocator.cc
             google-breakpad/src/common/mac/file_id.cc
@@ -55,6 +56,22 @@ if(WIN32)
     )
 endif()
 
+
+if(APPLE)
+    # Breakpad's exception_handler.cc with the handler thread joined on teardown: see
+    # patch_exception_handler.cmake.
+    set(_eh_source ${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/client/mac/handler/exception_handler.cc)
+    set(_eh_output ${CMAKE_CURRENT_BINARY_DIR}/exception_handler.cc)
+    add_custom_command(
+        OUTPUT ${_eh_output}
+        COMMAND ${CMAKE_COMMAND} -DIN=${_eh_source} -DOUT=${_eh_output}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/patch_exception_handler.cmake
+        DEPENDS ${_eh_source} ${CMAKE_CURRENT_SOURCE_DIR}/patch_exception_handler.cmake
+        COMMENT "Patching Breakpad's exception_handler.cc"
+        VERBATIM)
+    set_source_files_properties(${_eh_output} PROPERTIES
+        INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/client/mac/handler)
+endif()
 
 add_library(crashreporter-breakpad STATIC ${breakpadSources} )
 target_include_directories(crashreporter-breakpad PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/>)

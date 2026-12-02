@@ -16,9 +16,19 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux
+    name: Linux${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: ''
+            cxxflags: ''
+          # AddressSanitizer on the library and the tests (the breakpad package is not
+          # instrumented).
+          - variant: ' (ASan)'
+            cxxflags: '-fsanitize=address -fno-omit-frame-pointer'
     steps:
       # No submodules: on Linux the build uses the breakpad package (pkg-config), as
       # CMakeLists.txt asks.
@@ -48,17 +58,34 @@ jobs:
           conan install --requires=breakpad/cci.20210521#e8daa4e58272c8961863d728cfb54f8f --build=missing \
             -g PkgConfigDeps --output-folder="$RUNNER_TEMP/pkgconfig"
       - name: Configure
+        env:
+          SANITIZER_FLAGS: ${{ matrix.cxxflags }}
         run: |
-          PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="$SANITIZER_FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$SANITIZER_FLAGS"
       - name: Build
         run: cmake --build build
       - name: Test
+        env:
+          # ASan keeps its signal handlers (SIGSEGV, SIGBUS, SIGFPE, SIGABRT) against the ones
+          # Breakpad installs, so that a crash gives an ASan report, not a minidump. A finding
+          # exits instead of abort().
+          ASAN_OPTIONS: detect_leaks=1:allow_user_segv_handler=0:handle_abort=1
         run: ctest --test-dir build --output-on-failure
 
   macos:
-    name: macOS
+    name: macOS${{ matrix.variant }}
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: ''
+            cxxflags: ''
+          # With the bundled Breakpad, which is instrumented too.
+          - variant: ' (ASan)'
+            cxxflags: '-fsanitize=address -fno-omit-frame-pointer'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,12 +94,20 @@ jobs:
       - name: Install Qt and ECM
         run: brew install qtbase extra-cmake-modules ninja
       - name: Configure
+        env:
+          SANITIZER_FLAGS: ${{ matrix.cxxflags }}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase);$(brew --prefix extra-cmake-modules)"
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase);$(brew --prefix extra-cmake-modules)" \
+            -DCMAKE_CXX_FLAGS="$SANITIZER_FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$SANITIZER_FLAGS"
       - name: Build
         run: cmake --build build
       - name: Test
+        env:
+          # A finding exits (Darwin defaults to abort()), and an abort() in a test gives an ASan
+          # report. A bad access (a Mach exception) still goes to Breakpad first, which catches
+          # those through exception ports, not signal handlers. No LeakSanitizer on macOS.
+          ASAN_OPTIONS: abort_on_error=0:allow_user_segv_handler=0:handle_abort=1
         run: ctest --test-dir build --output-on-failure
 
   windows:

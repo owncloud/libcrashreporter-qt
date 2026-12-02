@@ -21,6 +21,8 @@
 
 #include "Handler.h"
 
+#include <cstring>
+#include <cwchar>
 #include <string>
 #include <iostream>
 #include <sstream>
@@ -86,12 +88,18 @@ LaunchUploader( const wchar_t* dump_dir, const wchar_t* minidump_id, void* conte
 
 
     const wchar_t* crashReporter = static_cast<Handler*>(context)->crashReporterWChar();
-    if ( !s_active || wcslen( crashReporter ) == 0 )
+    if ( !s_active || !crashReporter || wcslen( crashReporter ) == 0 )
         return false;
 
-    wchar_t command[MAX_PATH * 3 + 6];
-    wcscpy( command, crashReporter);
-    wcscat( command, L" \"");
+    // "<reporter>" "<dump_dir>/<minidump_id>.dmp"; the reporter path is quoted so that
+    // CreateProcess does not split it at a space (C:\Program Files\...).
+    wchar_t command[MAX_PATH * 3 + 12];
+    const size_t commandLength = wcslen( crashReporter ) + wcslen( dump_dir ) + wcslen( minidump_id ) + 10;
+    if ( commandLength >= sizeof( command ) / sizeof( command[0] ) )
+        return false;
+    wcscpy( command, L"\"" );
+    wcscat( command, crashReporter );
+    wcscat( command, L"\" \"" );
     wcscat( command, dump_dir );
     wcscat( command, L"/" );
     wcscat( command, minidump_id );
@@ -172,28 +180,29 @@ LaunchUploader( const char* dump_dir, const char* minidump_id, void* context, bo
     const char* extension = "dmp";
 
     char path[4096];
-    strcpy(path, dump_dir);
-    strcat(path, "/");
-    strcat(path, minidump_id);
-    strcat(path, ".");
-    strcat(path,  extension);
+    if ( strlcpy(path, dump_dir, sizeof(path)) >= sizeof(path)
+         || strlcat(path, "/", sizeof(path)) >= sizeof(path)
+         || strlcat(path, minidump_id, sizeof(path)) >= sizeof(path)
+         || strlcat(path, ".", sizeof(path)) >= sizeof(path)
+         || strlcat(path, extension, sizeof(path)) >= sizeof(path) )
+        return false;
 #endif
 
     printf("Dump file was written to: %s\n", path);
 
     const char* crashReporter = static_cast<Handler*>(context)->crashReporterChar();
-    if ( !s_active || strlen( crashReporter ) == 0 )
+    if ( !s_active || !crashReporter || strlen( crashReporter ) == 0 )
         return false;
 
 #ifdef ENABLE_GPL_CODE
     const char* applicationName = static_cast<Handler*>(context)->applicationName();
-    if ( strlen( applicationName ) == 0 )
+    if ( !applicationName || strlen( applicationName ) == 0 )
         return false;
     const char* executablePath = static_cast<Handler*>(context)->executablePath();
-    if ( strlen( executablePath ) == 0 )
+    if ( !executablePath || strlen( executablePath ) == 0 )
         return false;
     const char* applicationVersion = static_cast<Handler*>(context)->applicationVersion();
-    if ( strlen( applicationVersion ) == 0 )
+    if ( !applicationVersion || strlen( applicationVersion ) == 0 )
         return false;
 
     char procid[17];
@@ -228,10 +237,12 @@ LaunchUploader( const char* dump_dir, const char* minidump_id, void* context, bo
                (char*) 0 );
 #endif
 
-        // execl replaces this process, so no more code will be executed
-        // unless it failed. If it failed, then we should return false.
-        printf( "Error: Can't launch CrashReporter!\n" );
-        return false;
+        // execl replaces this process, so no more code will be executed unless it
+        // failed. Then the child exits: returning would run the crash handling in it.
+        static const char message[] = "Error: Can't launch CrashReporter!\n";
+        ssize_t written = write( STDERR_FILENO, message, sizeof( message ) - 1 );
+        (void) written;
+        _exit( 127 );
     }
 #if defined(Q_OS_LINUX) && defined(ENABLE_CRASH_REPORTER) && defined(ENABLE_GPL_CODE)
     // If we're running on Linux, we expect that the CrashReporter component will
@@ -251,6 +262,12 @@ Handler::Handler( const QString& dumpFolderPath, bool active, const QString& cra
 {
     s_active = active;
 
+    // Before the exception handler is installed: its callbacks read these.
+    setCrashReporter( crashReporter );
+#ifdef ENABLE_GPL_CODE
+    setApplicationData( qApp );
+#endif
+
     #if defined Q_OS_LINUX
     m_crash_handler =  new google_breakpad::ExceptionHandler(
                            google_breakpad::MinidumpDescriptor( dumpFolderPath.toStdString() ),
@@ -268,11 +285,6 @@ Handler::Handler( const QString& dumpFolderPath, bool active, const QString& cra
 //     m_crash_handler = new google_breakpad::ExceptionHandler( dumpFolderPath.toStdString(), 0, LaunchUploader, this, true, 0 );
     m_crash_handler = new google_breakpad::ExceptionHandler( dumpFolderPath.toStdWString(), 0, LaunchUploader, this, google_breakpad::ExceptionHandler::HANDLER_ALL );
     #endif
-
-    setCrashReporter( crashReporter );
-#ifdef ENABLE_GPL_CODE
-    setApplicationData( qApp );
-#endif
 }
 
 
@@ -300,18 +312,24 @@ Handler::setCrashReporter( const QString& crashReporter )
     }
 
 
-    // cache reporter path as char*
-    char* creporter;
-    creporter = new char[ crashReporterPath.size() + 1 ];
-    strcpy( creporter, crashReporterPath.toUtf8().constData() );
+    // cache reporter path as char*, UTF-8 encoded
+    const QByteArray utf8Reporter = crashReporterPath.toUtf8();
+    char* creporter = new char[ utf8Reporter.size() + 1 ];
+    std::memcpy( creporter, utf8Reporter.constData(), utf8Reporter.size() + 1 );
+    // A previous copy is not freed here: the installed exception handler may be reading it in a
+    // crash on another thread. The destructor frees it.
+    if ( m_crashReporterChar )
+        m_replacedChar.push_back( m_crashReporterChar );
     m_crashReporterChar = creporter;
 
     qDebug() << "m_crashReporterChar: " << m_crashReporterChar;
 
-    // cache reporter path as wchart_t*
-    wchar_t* wreporter;
-    wreporter = new wchar_t[ crashReporterPath.size() + 1 ];
-    wcscpy( wreporter, reinterpret_cast<const wchar_t *>(crashReporterPath.utf16()) );
+    // cache reporter path as wchar_t* (UTF-16 on Windows, UTF-32 elsewhere)
+    const std::wstring wideReporter = crashReporterPath.toStdWString();
+    wchar_t* wreporter = new wchar_t[ wideReporter.size() + 1 ];
+    std::wmemcpy( wreporter, wideReporter.c_str(), wideReporter.size() + 1 );
+    if ( m_crashReporterWChar )
+        m_replacedWChar.push_back( m_crashReporterWChar );
     m_crashReporterWChar = wreporter;
     logWindows({L"m_crashReporterWChar: ",  m_crashReporterWChar});
 }
@@ -321,24 +339,31 @@ Handler::setCrashReporter( const QString& crashReporter )
 void
 Handler::setApplicationData( const QCoreApplication* app )
 {
+    // As in setCrashReporter(): replaced strings are freed with the handler.
     m_pid = app->applicationPid();
 
     char* cappname;
     std::string sappname = app->applicationName().toStdString();
     cappname = new char[ sappname.size() + 1 ];
     strcpy( cappname, sappname.c_str() );
+    if ( m_applicationName )
+        m_replacedChar.push_back( m_applicationName );
     m_applicationName = cappname;
 
     char* cepath;
     std::string sepath = app->applicationFilePath().toStdString();
     cepath = new char[ sepath.size() + 1 ];
     strcpy( cepath, sepath.c_str() );
+    if ( m_executablePath )
+        m_replacedChar.push_back( m_executablePath );
     m_executablePath = cepath;
 
     char* cappver;
     std::string sappver = app->applicationVersion().toStdString();
     cappver = new char[ sappver.size() + 1 ];
     strcpy( cappver, sappver.c_str() );
+    if ( m_applicationVersion )
+        m_replacedChar.push_back( m_applicationVersion );
     m_applicationVersion = cappver;
 
     // To be set by the handler
@@ -351,6 +376,17 @@ Handler::setApplicationData( const QCoreApplication* app )
 Handler::~Handler()
 {
     delete m_crash_handler;
+    delete[] m_crashReporterChar;
+    delete[] m_crashReporterWChar;
+    for ( const char* replaced : m_replacedChar )
+        delete[] replaced;
+    for ( const wchar_t* replaced : m_replacedWChar )
+        delete[] replaced;
+#ifdef ENABLE_GPL_CODE
+    delete[] m_applicationName;
+    delete[] m_executablePath;
+    delete[] m_applicationVersion;
+#endif
 }
 
 } // end namespace
