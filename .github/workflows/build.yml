@@ -25,9 +25,8 @@ jobs:
         include:
           - variant: ''
             cxxflags: ''
-          # AddressSanitizer on the library and the tests (breakpad is not instrumented). Linux
-          # only: on macOS, Breakpad's ExceptionHandler thread reads the handler after it is
-          # deleted, which ASan reports now and then.
+          # AddressSanitizer on the library and the tests (the breakpad package is not
+          # instrumented).
           - variant: ' (ASan)'
             cxxflags: '-fsanitize=address -fno-omit-frame-pointer'
     steps:
@@ -68,15 +67,25 @@ jobs:
         run: cmake --build build
       - name: Test
         env:
-          # A finding exits (not abort()), so that Breakpad's SIGABRT handler stays out of it.
-          ASAN_OPTIONS: detect_leaks=1
-          LSAN_OPTIONS: suppressions=${{ github.workspace }}/test/lsan.supp
+          # ASan keeps its signal handlers (SIGSEGV, SIGBUS, SIGFPE, SIGABRT) against the ones
+          # Breakpad installs, so that a crash gives an ASan report, not a minidump. A finding
+          # exits instead of abort().
+          ASAN_OPTIONS: detect_leaks=1:allow_user_segv_handler=0:handle_abort=1
         run: ctest --test-dir build --output-on-failure
 
   macos:
-    name: macOS
+    name: macOS${{ matrix.variant }}
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: ''
+            cxxflags: ''
+          # With the bundled Breakpad, which is instrumented too.
+          - variant: ' (ASan)'
+            cxxflags: '-fsanitize=address -fno-omit-frame-pointer'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,12 +94,18 @@ jobs:
       - name: Install Qt and ECM
         run: brew install qtbase extra-cmake-modules ninja
       - name: Configure
+        env:
+          SANITIZER_FLAGS: ${{ matrix.cxxflags }}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase);$(brew --prefix extra-cmake-modules)"
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase);$(brew --prefix extra-cmake-modules)" \
+            -DCMAKE_CXX_FLAGS="$SANITIZER_FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$SANITIZER_FLAGS"
       - name: Build
         run: cmake --build build
       - name: Test
+        env:
+          # As on Linux; LeakSanitizer is not available on macOS.
+          ASAN_OPTIONS: allow_user_segv_handler=0:handle_abort=1
         run: ctest --test-dir build --output-on-failure
 
   windows:

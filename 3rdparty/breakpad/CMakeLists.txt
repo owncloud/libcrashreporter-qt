@@ -13,7 +13,8 @@ if(UNIX)
             # implements breakpad_nlist_64.h of the submodule (335e616): check it when bumping the submodule
             breakpad_nlist_stub.cc
             google-breakpad/src/client/mac/handler/dynamic_images.cc
-            google-breakpad/src/client/mac/handler/exception_handler.cc
+            # patched, see below
+            ${CMAKE_CURRENT_BINARY_DIR}/exception_handler.cc
             google-breakpad/src/client/mac/handler/minidump_generator.cc
             google-breakpad/src/client/mac/handler/protected_memory_allocator.cc
             google-breakpad/src/common/mac/file_id.cc
@@ -55,6 +56,39 @@ if(WIN32)
     )
 endif()
 
+
+if(APPLE)
+    # Breakpad's handler thread reads the ExceptionHandler (handler_port_) at the top of each loop.
+    # It was detached, so ~ExceptionHandler() could free the object before the thread got to read
+    # it, for a handler deleted soon after it was created. Joinable instead, and Teardown() joins it
+    # after the shutdown message, on which it returns without touching the object again. Not fixed
+    # upstream as of 5dea89f6 (2026-11): check this when bumping the submodule.
+    set(_eh_source ${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/client/mac/handler/exception_handler.cc)
+    set(_eh_output ${CMAKE_CURRENT_BINARY_DIR}/exception_handler.cc)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_eh_source})
+    file(READ ${_eh_source} _eh)
+    function(_eh_replace from to)
+        string(FIND "${_eh}" "${from}" _pos)
+        if(_pos EQUAL -1)
+            message(FATAL_ERROR "breakpad exception_handler.cc: '${from}' not found; update the patch")
+        endif()
+        string(REPLACE "${from}" "${to}" _eh "${_eh}")
+        set(_eh "${_eh}" PARENT_SCOPE)
+    endfunction()
+    _eh_replace("PTHREAD_CREATE_DETACHED" "PTHREAD_CREATE_JOINABLE")
+    _eh_replace("  handler_thread_ = NULL;\n  handler_port_ = MACH_PORT_NULL;"
+        "  // libcrashreporter-qt: wait until the handler thread has stopped reading this object.\n  if (handler_thread_ && !pthread_equal(handler_thread_, pthread_self()))\n    pthread_join(handler_thread_, NULL);\n  handler_thread_ = NULL;\n  handler_port_ = MACH_PORT_NULL;")
+    # Rewritten only when it changes, so that a reconfigure does not rebuild it.
+    set(_eh_current "")
+    if(EXISTS ${_eh_output})
+        file(READ ${_eh_output} _eh_current)
+    endif()
+    if(NOT _eh_current STREQUAL _eh)
+        file(WRITE ${_eh_output} "${_eh}")
+    endif()
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/exception_handler.cc PROPERTIES
+        INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/client/mac/handler)
+endif()
 
 add_library(crashreporter-breakpad STATIC ${breakpadSources} )
 target_include_directories(crashreporter-breakpad PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/google-breakpad/src/>)

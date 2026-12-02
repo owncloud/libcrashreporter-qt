@@ -62,6 +62,18 @@ private Q_SLOTS:
         delete handler;
     }
 
+    // Breakpad's macOS handler thread used to read the handler after it was deleted when it was
+    // deleted soon after it was created (see 3rdparty/breakpad/CMakeLists.txt); ASan caught it
+    // within a few hundred iterations.
+    void constructsAndDestroysRepeatedly()
+    {
+        QTemporaryDir dumps;
+        QVERIFY(dumps.isValid());
+        for (int i = 0; i < 300; ++i) {
+            CrashReporter::Handler handler(dumps.path(), true, QStringLiteral("crash_reporter"));
+        }
+    }
+
     void activeFlag()
     {
         QTemporaryDir dumps;
