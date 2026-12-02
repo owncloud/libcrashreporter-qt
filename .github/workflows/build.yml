@@ -104,9 +104,9 @@ jobs:
         run: cmake --build build
       - name: Test
         env:
-          # A finding exits (Darwin defaults to abort()). Breakpad catches crashes through Mach
-          # exception ports here, not signal handlers, so a crash in a test still writes a
-          # minidump first. LeakSanitizer is not available on macOS.
+          # A finding exits (Darwin defaults to abort()), and an abort() in a test gives an ASan
+          # report. A bad access (a Mach exception) still goes to Breakpad first, which catches
+          # those through exception ports, not signal handlers. No LeakSanitizer on macOS.
           ASAN_OPTIONS: abort_on_error=0:allow_user_segv_handler=0:handle_abort=1
         run: ctest --test-dir build --output-on-failure
 
