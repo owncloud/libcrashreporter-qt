@@ -9,7 +9,8 @@ if(UNIX)
         list(APPEND breakpadSources
             google-breakpad/src/client/mac/crash_generation/crash_generation_client.cc
             google-breakpad/src/client/mac/crash_generation/crash_generation_server.cc
-            google-breakpad/src/client/mac/handler/breakpad_nlist_64.cc
+            # instead of google-breakpad/src/client/mac/handler/breakpad_nlist_64.cc (APSL-2.0)
+            breakpad_nlist_stub.cc
             google-breakpad/src/client/mac/handler/dynamic_images.cc
             google-breakpad/src/client/mac/handler/exception_handler.cc
             google-breakpad/src/client/mac/handler/minidump_generator.cc
