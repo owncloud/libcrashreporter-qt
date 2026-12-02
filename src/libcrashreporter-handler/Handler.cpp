@@ -237,10 +237,12 @@ LaunchUploader( const char* dump_dir, const char* minidump_id, void* context, bo
                (char*) 0 );
 #endif
 
-        // execl replaces this process, so no more code will be executed
-        // unless it failed. If it failed, then we should return false.
-        printf( "Error: Can't launch CrashReporter!\n" );
-        return false;
+        // execl replaces this process, so no more code will be executed unless it
+        // failed. Then the child exits: returning would run the crash handling in it.
+        static const char message[] = "Error: Can't launch CrashReporter!\n";
+        ssize_t written = write( STDERR_FILENO, message, sizeof( message ) - 1 );
+        (void) written;
+        _exit( 127 );
     }
 #if defined(Q_OS_LINUX) && defined(ENABLE_CRASH_REPORTER) && defined(ENABLE_GPL_CODE)
     // If we're running on Linux, we expect that the CrashReporter component will
@@ -337,24 +339,31 @@ Handler::setCrashReporter( const QString& crashReporter )
 void
 Handler::setApplicationData( const QCoreApplication* app )
 {
+    // As in setCrashReporter(): replaced strings are freed with the handler.
     m_pid = app->applicationPid();
 
     char* cappname;
     std::string sappname = app->applicationName().toStdString();
     cappname = new char[ sappname.size() + 1 ];
     strcpy( cappname, sappname.c_str() );
+    if ( m_applicationName )
+        m_replacedChar.push_back( m_applicationName );
     m_applicationName = cappname;
 
     char* cepath;
     std::string sepath = app->applicationFilePath().toStdString();
     cepath = new char[ sepath.size() + 1 ];
     strcpy( cepath, sepath.c_str() );
+    if ( m_executablePath )
+        m_replacedChar.push_back( m_executablePath );
     m_executablePath = cepath;
 
     char* cappver;
     std::string sappver = app->applicationVersion().toStdString();
     cappver = new char[ sappver.size() + 1 ];
     strcpy( cappver, sappver.c_str() );
+    if ( m_applicationVersion )
+        m_replacedChar.push_back( m_applicationVersion );
     m_applicationVersion = cappver;
 
     // To be set by the handler

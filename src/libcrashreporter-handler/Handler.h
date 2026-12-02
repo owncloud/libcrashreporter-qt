@@ -41,8 +41,8 @@ class Handler
 {
     const char* m_crashReporterChar = nullptr; // yes! It MUST be const char[]
     const wchar_t* m_crashReporterWChar = nullptr;
-    // Replaced reporter paths: the installed exception handler may still be reading them, so they
-    // are freed with the handler.
+    // Replaced reporter paths (and application data): the installed exception handler may still be
+    // reading them, so they are freed with the handler.
     std::vector<const char*> m_replacedChar;
     std::vector<const wchar_t*> m_replacedWChar;
 #ifdef ENABLE_GPL_CODE
