@@ -1,0 +1,122 @@
+name: Build and test
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # No submodules: on Linux the build uses the breakpad package (pkg-config), as
+      # CMakeLists.txt asks.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Qt and ECM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qt6-base-dev extra-cmake-modules pkgconf ninja-build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+          update-environment: false
+      # Ubuntu has no breakpad package: built from ConanCenter's recipe (revision pinned), which
+      # also provides breakpad.pc and breakpad-client.pc.
+      - name: Build breakpad
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -m venv "$RUNNER_TEMP/conan"
+          "$RUNNER_TEMP/conan/bin/pip" install -q conan==2.34.0
+          export PATH="$RUNNER_TEMP/conan/bin:$PATH"
+          conan profile detect
+          conan install --requires=breakpad/cci.20210521#e8daa4e58272c8961863d728cfb54f8f --build=missing \
+            -g PkgConfigDeps --output-folder="$RUNNER_TEMP/pkgconfig"
+      - name: Configure
+        run: |
+          PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install Qt and ECM
+        run: brew install qtbase extra-cmake-modules ninja
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase);$(brew --prefix extra-cmake-modules)"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      QT_VERSION: 6.8.3
+      ECM_VERSION: v6.8.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+          update-environment: false
+      - name: Install Qt
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/Scripts/pip" install -q aqtinstall==3.3.0
+          "$RUNNER_TEMP/aqt/Scripts/aqt" install-qt windows desktop "$QT_VERSION" win64_msvc2022_64 \
+            --outputdir "$RUNNER_TEMP/Qt"
+          # The tests load Qt's DLLs from PATH.
+          echo "$RUNNER_TEMP/Qt/$QT_VERSION/msvc2022_64/bin" >> "$GITHUB_PATH"
+      - name: Install ECM
+        run: |
+          git clone -q --depth 1 --branch "$ECM_VERSION" \
+            https://invent.kde.org/frameworks/extra-cmake-modules.git "$RUNNER_TEMP/ecm-src"
+          cmake -S "$RUNNER_TEMP/ecm-src" -B "$RUNNER_TEMP/ecm-build" -DBUILD_TESTING=OFF \
+            -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF -DBUILD_QTHELP_DOCS=OFF
+          cmake --install "$RUNNER_TEMP/ecm-build" --prefix "$RUNNER_TEMP/ecm"
+      - name: Configure
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/$QT_VERSION/msvc2022_64;$RUNNER_TEMP/ecm"
+      - name: Build
+        run: cmake --build build --config Debug
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure
