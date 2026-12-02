@@ -1,0 +1,3 @@
+# setCrashReporter() keeps a replaced reporter path on purpose: the installed exception
+# handler may still be reading it.
+leak:CrashReporter::Handler::setCrashReporter

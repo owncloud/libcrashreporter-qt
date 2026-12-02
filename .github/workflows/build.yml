@@ -60,17 +60,17 @@ jobs:
             -g PkgConfigDeps --output-folder="$RUNNER_TEMP/pkgconfig"
       - name: Configure
         env:
-          CXXFLAGS: ${{ matrix.cxxflags }}
-          LDFLAGS: ${{ matrix.cxxflags }}
+          SANITIZER_FLAGS: ${{ matrix.cxxflags }}
         run: |
-          PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          PKG_CONFIG_PATH="$RUNNER_TEMP/pkgconfig" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="$SANITIZER_FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$SANITIZER_FLAGS"
       - name: Build
         run: cmake --build build
       - name: Test
         env:
-          # No leak checks: setCrashReporter() keeps a replaced reporter path on purpose (the
-          # installed handler may still read it).
-          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          # A finding exits (not abort()), so that Breakpad's SIGABRT handler stays out of it.
+          ASAN_OPTIONS: detect_leaks=1
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/test/lsan.supp
         run: ctest --test-dir build --output-on-failure
 
   macos:

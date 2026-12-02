@@ -15,6 +15,16 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+// The reporter path as the crash callbacks read it: UTF-8 (Linux, macOS) and wchar_t (Windows).
+// A macro, so that a failure ends the test function.
+#define COMPARE_REPORTER(handler, expected)                                       \
+    do {                                                                          \
+        QVERIFY((handler).crashReporterChar());                                   \
+        QVERIFY((handler).crashReporterWChar());                                  \
+        QCOMPARE(QString::fromUtf8((handler).crashReporterChar()), (expected));   \
+        QCOMPARE(QString::fromWCharArray((handler).crashReporterWChar()), (expected)); \
+    } while (false)
+
 namespace {
 // What the handler appends on Windows.
 QString executableName(const QString &name)
@@ -24,13 +34,6 @@ QString executableName(const QString &name)
 #else
     return name;
 #endif
-}
-
-// The reporter path as the crash callbacks read it: UTF-8 (Linux, macOS) and wchar_t (Windows).
-void compareReporter(const CrashReporter::Handler &handler, const QString &expected)
-{
-    QCOMPARE(QString::fromUtf8(handler.crashReporterChar()), expected);
-    QCOMPARE(QString::fromWCharArray(handler.crashReporterWChar()), expected);
 }
 
 QString createReporter(const QString &dir, const QString &name)
@@ -82,7 +85,7 @@ private Q_SLOTS:
         QVERIFY(!reporter.isEmpty());
 
         CrashReporter::Handler handler(dir.path(), true, reporter);
-        compareReporter(handler, reporter);
+        COMPARE_REPORTER(handler, reporter);
     }
 
     void keepsANonAsciiReporterPath()
@@ -95,7 +98,7 @@ private Q_SLOTS:
         QVERIFY(!reporter.isEmpty());
 
         CrashReporter::Handler handler(dir.path(), true, reporter);
-        compareReporter(handler, reporter);
+        COMPARE_REPORTER(handler, reporter);
     }
 
     void replacesTheReporter()
@@ -108,9 +111,9 @@ private Q_SLOTS:
         QVERIFY(!second.isEmpty());
 
         CrashReporter::Handler handler(dir.path(), true, first);
-        compareReporter(handler, first);
+        COMPARE_REPORTER(handler, first);
         handler.setCrashReporter(second);
-        compareReporter(handler, second);
+        COMPARE_REPORTER(handler, second);
     }
 
     void findsAReporterNextToTheApplication()
@@ -129,7 +132,7 @@ private Q_SLOTS:
         CrashReporter::Handler handler(dumps.path(), true, name);
         QDir::setCurrent(previousDir);
         QFile::remove(reporter);
-        compareReporter(handler, reporter);
+        COMPARE_REPORTER(handler, reporter);
     }
 
     void keepsAMissingReporterAsGiven()
@@ -138,7 +141,7 @@ private Q_SLOTS:
         QVERIFY(dumps.isValid());
         // Neither an existing path nor next to the application or in ../libexec.
         CrashReporter::Handler handler(dumps.path(), true, QStringLiteral("no_such_reporter"));
-        compareReporter(handler, executableName(QStringLiteral("no_such_reporter")));
+        COMPARE_REPORTER(handler, executableName(QStringLiteral("no_such_reporter")));
     }
 };
 
